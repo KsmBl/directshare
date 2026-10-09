@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Two computers linked by a cable, from directshare/assets/directshare.svg (64x64 canvas, scaled into the 108dp safe zone). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="22" android:translateY="22">
+        <path android:fillColor="#FFFFFF" android:pathData="M9.5,17h17a2.5,2.5 0,0 1,2.5 2.5v9a2.5,2.5 0,0 1,-2.5 2.5h-17a2.5,2.5 0,0 1,-2.5 -2.5v-9a2.5,2.5 0,0 1,2.5 -2.5z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M15,31h6v3h-6z M12,34h12v2.5h-12z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M37.5,17h17a2.5,2.5 0,0 1,2.5 2.5v9a2.5,2.5 0,0 1,-2.5 2.5h-17a2.5,2.5 0,0 1,-2.5 -2.5v-9a2.5,2.5 0,0 1,2.5 -2.5z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M43,31h6v3h-6z M40,34h12v2.5h-12z" />
+        <path android:strokeColor="#BFDBFE" android:strokeWidth="3" android:strokeLineCap="round"
+            android:pathData="M18,36.5V46Q18,50 22,50H42Q46,50 46,46V36.5" />
+        <path android:strokeColor="#1D4ED8" android:strokeWidth="2.4" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M27,24h10 M33,20.5l4,3.5 -4,3.5" />
+    </group>
+</vector>

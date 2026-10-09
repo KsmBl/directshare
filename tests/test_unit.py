@@ -25,13 +25,13 @@ def sftp_handshake(port: int, token: str | None) -> bool:
     with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as s:
         s.settimeout(5)
         s.connect(("::1", port, 0, 0))
-        if token is not None:
-            s.sendall(token.encode() + b"\n")
-        s.sendall(SFTP_INIT)
         try:
+            if token is not None:
+                s.sendall(token.encode() + b"\n")
+            s.sendall(SFTP_INIT)
             head = s.recv(5, socket.MSG_WAITALL)
-        except (ConnectionResetError, TimeoutError):
-            return False
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            return False  # the server hung up on us: rejected
         return len(head) == 5 and head[4] == 2  # SSH_FXP_VERSION
 
 
@@ -121,6 +121,14 @@ class LinkDetectionTest(unittest.TestCase):
         self.add_iface("enx001122", driver="r8152")
         self.assertEqual(links.UsbBridgeLinkProvider(self.net).candidates(), ["usb0"])
         self.assertNotIn("usb0", links.EthernetLinkProvider(self.net).candidates())
+
+    def test_phone_tethering_is_labelled(self):
+        self.add_iface("enx0a1b2c", driver="rndis_host")
+        provider = links.EthernetLinkProvider(self.net)
+        self.assertEqual(provider.candidates(), ["enx0a1b2c"])
+        kind = "usb-phone" if links._driver(self.net / "enx0a1b2c") in links.PHONE_TETHER_DRIVERS else "ethernet"
+        self.assertEqual(kind, "usb-phone")
+        self.assertEqual(links.Link("enx0a1b2c", 3, "usb-phone", True, None).label, "USB (phone)")
 
     def test_usbc_finds_thunderbolt_net_by_driver(self):
         self.add_iface("enp3s0")

@@ -123,7 +123,8 @@ class LinkRow(QWidget):
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 2, 0, 2)
         icon = QLabel()
-        theme = {"usb-c": "thunderbolt", "usb": "drive-removable-media-usb"}.get(link.kind, "network-wired")
+        theme = {"usb-c": "thunderbolt", "usb": "drive-removable-media-usb",
+                 "usb-phone": "phone"}.get(link.kind, "network-wired")
         icon.setPixmap(QIcon.fromTheme(theme, QIcon.fromTheme("network-wired")).pixmap(22, 22))
         row.addWidget(icon)
         row.addWidget(_label(f"<b>{link.label}</b> &nbsp;<span>{link.name}</span>"))

@@ -133,6 +133,45 @@ sequenceDiagram
 
 Logs of the file server for a running session are in `$XDG_RUNTIME_DIR/directshare/session-*/sshd.log`.
 
+## Android app
+
+The [`android/`](android) folder has a DirectShare app for Android phones (Android 8+). The phone
+and the PC use the same protocol, so the phone shows up on the PC like any other computer:
+
+- **The phone's files on the PC:** the phone's storage (photos, downloads, documents, everything
+  under "Internal storage") is mounted at `~/DirectShare/<phone>` like any other share.
+- **The PC's files on the phone:** the PC shows up in the system **Files** app and in every app's
+  "open file" dialog, with two entries: *Home folder* and *Whole computer*.
+- Same accept popup with a verification code, as a notification and in the app.
+
+<p align="center">
+  <img src="docs/screenshots/android-permission.png" width="300" alt="DirectShare on Android asking for file access">
+  <img src="docs/screenshots/android-searching.png" width="300" alt="DirectShare on Android looking for a computer">
+</p>
+
+**Connecting:** plug the phone into the PC with a normal USB cable (USB-A↔C or C↔C), then turn on
+**USB tethering** on the phone (the app has a button that opens the setting). A USB Ethernet
+adapter on the phone with a network cable works too. Over USB 2.0 expect ~30–40 MB/s.
+
+**Limits compared to the Linux app** (Android rules, not DirectShare's):
+
+- The PC sees the phone's **user storage**, not app data or system files. That would need root.
+- On the phone, the PC's files are reachable through the Files app and file pickers, not as a
+  folder path. Apps that read raw paths can't see them, since normal apps can't mount file systems on Android.
+- While USB tethering is on, the PC may send its internet traffic through the phone's mobile data.
+  To keep internet on Wi-Fi/LAN: `nmcli connection modify "<phone's wired connection>" ipv4.never-default yes ipv6.never-default yes`.
+
+**Install:** build the APK (needs JDK 17+ and the Android SDK) and install it with `adb`, or copy it to the phone:
+
+```bash
+cd android
+./gradlew :app:assembleDebug          # -> app/build/outputs/apk/debug/app-debug.apk
+adb install app/build/outputs/apk/debug/app-debug.apk
+```
+
+On first start, allow **access to all files** (so the PC can see your storage) and **notifications**
+(for share requests).
+
 ## Which cables work
 
 | Cable | Works? | Speed |
@@ -206,8 +245,13 @@ directshare/
 tests/
   e2e_netns.sh   end-to-end test: two instances in two network namespaces joined by a virtual cable
   test_unit.py   unit tests: fast-mode access control, cable detection
+  e2e_android_jvm.sh  the Android app's engine (on the desktop JVM) against the Linux app
 tools/
   screenshots.py renders the README screenshots offscreen
+android/
+  core/          protocol, discovery, engine, SSH/SFTP (Kotlin, no Android dependencies)
+  app/           Android UI, foreground service, Files-app provider
+  jvmpeer/       headless desktop build of the engine for the end-to-end test
 ```
 
 Unit tests:
@@ -222,6 +266,10 @@ accept, decline, USB-C fast mode, the fallback to SSH and a pulled cable:
 ```bash
 tests/e2e_netns.sh
 ```
+
+Android: `./gradlew :core:test` (SSH interop with the real `sshfs`/`sshd`),
+`./gradlew :jvmpeer:installDist && ../tests/e2e_android_jvm.sh` (phone engine ↔ Linux app), and
+`./gradlew :app:connectedDebugAndroidTest` on a device or emulator (SSH stack and Files-app provider on Android).
 
 Regenerate the screenshots:
 

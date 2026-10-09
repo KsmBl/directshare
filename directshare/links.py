@@ -43,7 +43,8 @@ class Link:
 
     @property
     def label(self) -> str:
-        return {"ethernet": "Ethernet", "usb": "USB link cable", "usb-c": "USB-C"}.get(self.kind, self.kind)
+        return {"ethernet": "Ethernet", "usb": "USB link cable", "usb-phone": "USB (phone)",
+                "usb-c": "USB-C"}.get(self.kind, self.kind)
 
 
 def _read(path: Path) -> str | None:
@@ -86,6 +87,7 @@ def is_thunderbolt_net(dev: Path) -> bool:
 
 
 USB_BRIDGE_DRIVERS = {"plusb"}  # host-to-host link cables
+PHONE_TETHER_DRIVERS = {"rndis_host", "cdc_ncm"}  # USB tethering of an Android phone
 
 
 def is_usb_bridge(dev: Path) -> bool:
@@ -128,6 +130,14 @@ class EthernetLinkProvider(LinkProvider):
                 continue  # handled by UsbCLinkProvider / UsbBridgeLinkProvider
             names.append(dev.name)
         return names
+
+    def links(self) -> list[Link]:
+        result = []
+        for name in self.candidates():
+            kind = "usb-phone" if _driver(self.sys_net / name) in PHONE_TETHER_DRIVERS else self.kind
+            if link := _make_link(name, kind):
+                result.append(link)
+        return result
 
 
 class UsbBridgeLinkProvider(LinkProvider):

@@ -37,7 +37,7 @@ SFTP_SERVER_PATHS = ["/usr/lib/ssh/sftp-server", "/usr/lib/openssh/sftp-server",
                      "/usr/libexec/openssh/sftp-server", "/usr/libexec/sftp-server", "/usr/lib/misc/sftp-server"]
 
 # Prefer AES-GCM: with AES-NI it is ~1.7x faster than OpenSSH's default chacha20-poly1305.
-SSH_CIPHERS = "aes128-gcm@openssh.com,aes256-gcm@openssh.com,chacha20-poly1305@openssh.com"
+SSH_CIPHERS = "aes128-gcm@openssh.com,aes256-gcm@openssh.com,chacha20-poly1305@openssh.com,aes128-ctr,aes256-ctr"
 
 
 def sftp_server() -> str | None:
