@@ -164,9 +164,8 @@ adapter on the phone with a network cable works too. Over USB 2.0 expect ~30–4
 **Install:** build the APK (needs JDK 17+ and the Android SDK) and install it with `adb`, or copy it to the phone:
 
 ```bash
-cd android
-./gradlew :app:assembleDebug          # -> app/build/outputs/apk/debug/app-debug.apk
-adb install app/build/outputs/apk/debug/app-debug.apk
+./buildAPK.sh                          # -> DirectShare-<version>.apk in the project folder
+adb install -r DirectShare-*.apk
 ```
 
 On first start, allow **access to all files** (so the PC can see your storage) and **notifications**
