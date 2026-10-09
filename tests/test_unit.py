@@ -115,6 +115,13 @@ class LinkDetectionTest(unittest.TestCase):
         self.add_iface("tbt-renamed", driver="thunderbolt-net")
         self.assertEqual(links.EthernetLinkProvider(self.net).candidates(), ["enp3s0", "enx001122"])
 
+    def test_usb_bridge_cable(self):
+        self.add_iface("enp3s0")
+        self.add_iface("usb0", driver="plusb")
+        self.add_iface("enx001122", driver="r8152")
+        self.assertEqual(links.UsbBridgeLinkProvider(self.net).candidates(), ["usb0"])
+        self.assertNotIn("usb0", links.EthernetLinkProvider(self.net).candidates())
+
     def test_usbc_finds_thunderbolt_net_by_driver(self):
         self.add_iface("enp3s0")
         self.add_iface("thunderbolt0", driver="thunderbolt-net")

@@ -133,6 +133,28 @@ sequenceDiagram
 
 Logs of the file server for a running session are in `$XDG_RUNTIME_DIR/directshare/session-*/sshd.log`.
 
+## Which cables work
+
+| Cable | Works? | Speed |
+|---|---|---|
+| Ethernet cable between the built-in ports | yes | ~115 MB/s (1 Gbit/s) |
+| Ethernet cable + **USB Ethernet adapter** on one or both sides | yes, any adapter Linux supports | ~35 MB/s (USB 2.0 adapter), ~115–280 MB/s (USB 3, 1–2.5 Gbit/s) |
+| **USB host-to-host bridge cable** (Prolific PL25A1 for USB 2.0, PL27A1 for USB 3.0) | yes, shows up as "USB link cable" | ~35 MB/s (USB 2.0), a few hundred MB/s (USB 3.0) |
+| USB-C ↔ USB-C, both with USB4/Thunderbolt | yes, [fast mode](#usb-c--thunderbolt-fast-mode) | ~2 GB/s on a 20 Gbit/s link |
+| Plain USB cable (A↔C, C↔C, A↔A) between two PCs | **no** | – |
+
+**Why a plain USB cable can't work:** USB always pairs one host with one device. PCs are
+hosts, and USB has no host-to-host mode, so the two machines can't talk over a plain cable, no
+matter what software runs on them. (A phone works because it switches to device mode; PC ports
+almost never can. Check with `ls /sys/class/udc`: if that folder doesn't exist, the PC can't be a
+USB device.) Bridge cables solve this with a chip in the middle that acts as the device for both
+sides. Look for "USB data link" or "host-to-host" cables with a Prolific PL25A1/PL27A1 chip: the
+Linux `plusb` driver handles them automatically.
+
+On a laptop, a USB Ethernet adapter has one more advantage: some laptops (e.g. Dell's "Control
+WLAN radio") switch Wi-Fi off when the built-in Ethernet port gets a link, but don't watch USB
+adapters.
+
 ## USB-C / Thunderbolt fast mode
 
 If **both** computers have USB4 or Thunderbolt 3/4 ports, connect them with a USB-C cable.

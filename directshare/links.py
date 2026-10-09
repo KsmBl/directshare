@@ -4,6 +4,9 @@ Everything above this module only needs a network interface with an IPv6 link-lo
 address, so each cable type is just a LinkProvider:
 
 - Ethernet: the built-in or USB Ethernet ports.
+- USB: host-to-host bridge cables (Prolific PL2301/2302/25A1/27A1 chips, kernel driver
+  plusb). A plain USB cable can't connect two PCs: both are USB hosts, and USB has no
+  host-to-host mode. The bridge chip in these cables plays the device for both sides.
 - USB-C: USB4 / Thunderbolt 3+ host-to-host networking. When two such computers are
   connected with a USB-C cable, the kernel's thunderbolt-net driver creates an Ethernet-like
   interface (thunderbolt0) on both sides. That is all we need.
@@ -40,7 +43,7 @@ class Link:
 
     @property
     def label(self) -> str:
-        return {"ethernet": "Ethernet", "usb-c": "USB-C"}.get(self.kind, self.kind)
+        return {"ethernet": "Ethernet", "usb": "USB link cable", "usb-c": "USB-C"}.get(self.kind, self.kind)
 
 
 def _read(path: Path) -> str | None:
@@ -82,6 +85,13 @@ def is_thunderbolt_net(dev: Path) -> bool:
     return dev.name.startswith("thunderbolt") or _driver(dev) == "thunderbolt-net"
 
 
+USB_BRIDGE_DRIVERS = {"plusb"}  # host-to-host link cables
+
+
+def is_usb_bridge(dev: Path) -> bool:
+    return _driver(dev) in USB_BRIDGE_DRIVERS
+
+
 class LinkProvider:
     kind = ""
 
@@ -114,10 +124,19 @@ class EthernetLinkProvider(LinkProvider):
                 continue
             if (dev / "bridge").exists() or (dev / "bonding").exists():
                 continue
-            if is_thunderbolt_net(dev):
-                continue  # handled by UsbCLinkProvider
+            if is_thunderbolt_net(dev) or is_usb_bridge(dev):
+                continue  # handled by UsbCLinkProvider / UsbBridgeLinkProvider
             names.append(dev.name)
         return names
+
+
+class UsbBridgeLinkProvider(LinkProvider):
+    """USB host-to-host bridge cables. They only appear while plugged in."""
+
+    kind = "usb"
+
+    def candidates(self) -> list[str]:
+        return [dev.name for dev in self._devices() if is_usb_bridge(dev)]
 
 
 class UsbCLinkProvider(LinkProvider):
@@ -184,7 +203,7 @@ def providers() -> list[LinkProvider]:
     override = os.environ.get("DIRECTSHARE_IFACES")
     if override:
         return [OverrideLinkProvider(override)]
-    return [EthernetLinkProvider(), UsbCLinkProvider()]
+    return [EthernetLinkProvider(), UsbBridgeLinkProvider(), UsbCLinkProvider()]
 
 
 def list_links() -> list[Link]:
