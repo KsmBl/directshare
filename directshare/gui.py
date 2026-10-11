@@ -41,6 +41,7 @@ class Bridge(QObject):
     sessionChangedSig = pyqtSignal(object)
     noticeSig = pyqtSignal(str)
     prepareDone = pyqtSignal(bool, str)
+    usbConflictChanged = pyqtSignal(bool)
 
     def links_changed(self, links):
         self.linksChanged.emit(links)
@@ -79,6 +80,8 @@ def stylesheet(palette: QPalette) -> str:
     QLabel#muted {{ color: {muted}; }}
     QLabel#section {{ color: {muted}; font-size: 8.5pt; font-weight: 700; letter-spacing: 1px; margin-top: 10px; }}
     QLabel#good {{ color: {good}; font-weight: 600; }}
+    QLabel#warning {{ background: {'#4a3a12' if dark else '#fff4d6'}; color: {'#ffd98a' if dark else '#6b4e00'};
+                     border-radius: 8px; padding: 10px; }}
     QLabel#code {{ font-family: monospace; font-size: 18pt; font-weight: 700; letter-spacing: 2px; }}
     QFrame#card QLabel#avatar {{ background: {accent}; color: white; border-radius: 20px; font-size: 14pt; font-weight: 700; }}
     QFrame#card {{ background: {card}; border: 1px solid {border}; border-radius: 12px; }}
@@ -270,6 +273,7 @@ class MainWindow(QMainWindow):
         self.sessions: dict[str, SessionInfo] = {}
         self.dialogs: dict[str, RequestDialog] = {}
         self.no_address_since: dict[str, float] = {}
+        self.usb_conflict = False
 
         self.setWindowTitle(config.APP_NAME)
         self.setWindowIcon(app_icon())
@@ -319,11 +323,17 @@ class MainWindow(QMainWindow):
         bridge.sessionChangedSig.connect(self.on_session)
         bridge.noticeSig.connect(lambda text: self.statusBar().showMessage(text, 8000))
         bridge.prepareDone.connect(self.on_prepare_done)
+        bridge.usbConflictChanged.connect(self.on_usb_conflict)
 
         # Re-render periodically so the "Set up link" hint appears without a link change.
         self.tick = QTimer(self)
         self.tick.timeout.connect(self.render_links)
         self.tick.start(2000)
+        # The kernel log check runs a subprocess, so keep it off the GUI thread.
+        self.conflict_tick = QTimer(self)
+        self.conflict_tick.timeout.connect(self.check_usb_conflict)
+        self.conflict_tick.start(5000)
+        self.check_usb_conflict()
         self.render_links()
         self.render_peers()
 
@@ -380,6 +390,15 @@ class MainWindow(QMainWindow):
         if path:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
+    def check_usb_conflict(self):
+        threading.Thread(target=lambda: self.bridge.usbConflictChanged.emit(links_mod.usb_host_to_host_conflict()),
+                         daemon=True).start()
+
+    def on_usb_conflict(self, conflict: bool):
+        if conflict != self.usb_conflict:
+            self.usb_conflict = conflict
+            self.render_links()
+
     def setup_link(self, name: str, button: QPushButton):
         button.setEnabled(False)
         button.setText("Setting up…")
@@ -416,9 +435,14 @@ class MainWindow(QMainWindow):
         self._clear(self.links_box)
         if not self.links:
             self.links_box.addWidget(_label("No Ethernet or USB4/Thunderbolt port found on this computer.", "muted"))
-            return
         for link in self.links:
             self.links_box.addWidget(LinkRow(link, self.no_address_since.get(link.name), self.setup_link))
+        if self.usb_conflict and not any(l.kind == "usb-c" and l.carrier for l in self.links):
+            self.links_box.addWidget(_label(
+                "<b>⚠ This USB cable can't link the two computers.</b><br>"
+                "A USB cable is plugged in, but USB only connects computers when <b>both</b> have a "
+                "USB4/Thunderbolt port, whatever the cable is rated for. Use an Ethernet cable, a USB "
+                "Ethernet adapter or a USB link cable (bridge cable) instead.", "warning", wrap=True))
 
     def render_peers(self):
         self._clear(self.peers_box)

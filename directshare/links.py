@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -218,6 +219,28 @@ def providers() -> list[LinkProvider]:
 
 def list_links() -> list[Link]:
     return [link for provider in providers() for link in provider.links()]
+
+
+HOST_TO_HOST_PATTERN = re.compile(r"usb usb\d+-port\d+: (config error|Cannot enable)")
+
+
+def is_host_to_host_error(kernel_log: str) -> bool:
+    return HOST_TO_HOST_PATTERN.search(kernel_log) is not None
+
+
+def usb_host_to_host_conflict() -> bool:
+    """True while the kernel keeps failing to bring up a USB port the way two connected hosts do.
+
+    Two computers joined by a USB cable are both USB hosts. Without USB4/Thunderbolt on both
+    sides nothing can link them, and the only trace is this repeating kernel message
+    (every ~4 s while plugged in). It makes no network interface, so no LinkProvider sees it.
+    """
+    try:
+        out = subprocess.run(["journalctl", "-k", "--since", "-12s", "--no-pager", "-o", "cat"],
+                             capture_output=True, text=True, timeout=3).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return is_host_to_host_error(out)
 
 
 def can_prepare() -> bool:

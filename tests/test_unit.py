@@ -147,6 +147,12 @@ class LinkDetectionTest(unittest.TestCase):
         self.assertFalse(placeholder[0].carrier)
         self.assertTrue(placeholder[0].note)
 
+    def test_host_to_host_usb_error_is_recognised(self):
+        log = "usb usb4-port2: config error\nusb usb4-port2: Cannot enable. Maybe the USB cable is bad?\n"
+        self.assertTrue(links.is_host_to_host_error(log))
+        self.assertFalse(links.is_host_to_host_error("usb 1-4: new high-speed USB device number 5 using xhci_hcd\n"))
+        self.assertFalse(links.is_host_to_host_error("thunderbolt 0-3: new host found, vendor=0x1d6b device=0x4\n"))
+
     def test_override_kinds(self):
         provider = links.OverrideLinkProvider("veth0, veth1:usb-c")
         self.assertEqual(provider.kinds, {"veth0": "ethernet", "veth1": "usb-c"})
