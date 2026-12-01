@@ -37,6 +37,7 @@ class Link:
     carrier: bool
     address: str | None  # IPv6 link-local address without scope, None if not (yet) usable
     note: str = ""  # status for ports that have no interface yet (USB-C with nothing plugged in)
+    routed: bool = False  # has a real network address (DHCP / static): a router's network, not a direct cable
 
     @property
     def usable(self) -> bool:
@@ -67,13 +68,14 @@ def _make_link(name: str, kind: str) -> Link | None:
         return None
     carrier = "LOWER_UP" in entry.get("flags", []) and "UP" in entry.get("flags", [])
     address = None
+    routed = any(info.get("scope") == "global" for info in entry.get("addr_info", []))
     for info in entry.get("addr_info", []):
         # A tentative address is still doing duplicate address detection and can't be bound yet.
         if (info.get("family") == "inet6" and info.get("scope") == "link"
                 and not info.get("tentative") and not info.get("dadfailed")):
             address = info.get("local")
             break
-    return Link(name, int(entry["ifindex"]), kind, carrier, address if carrier else None)
+    return Link(name, int(entry["ifindex"]), kind, carrier, address if carrier else None, routed=routed)
 
 
 def _driver(dev: Path) -> str:
@@ -247,6 +249,32 @@ def can_prepare() -> bool:
     return shutil.which("nmcli") is not None
 
 
+def active_profile(name: str) -> str:
+    """The NetworkManager connection active on the interface ("" when none, or no NetworkManager)."""
+    try:
+        out = subprocess.run(["nmcli", "-g", "GENERAL.CONNECTION", "device", "show", name],
+                             capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return out.strip()
+
+
+def profile_name(name: str) -> str:
+    return f"{config.APP_NAME} {name}"
+
+
+def needs_preparing(link: Link) -> bool:
+    """A cable with carrier but no real network on it: a direct cable to the other computer.
+
+    NetworkManager's default "Wired connection" waits 45 s for DHCP there, gives up, drops the
+    interface's addresses (the link-local one too, which ends every share on it) and starts
+    over, endlessly. Our link-local profile has to be active instead.
+    """
+    if not link.name or not link.carrier or link.routed or not can_prepare():
+        return False
+    return active_profile(link.name) != profile_name(link.name)
+
+
 def prepare_link(name: str) -> tuple[bool, str]:
     """Activate a private NetworkManager profile that uses link-local addressing only.
 
@@ -257,7 +285,7 @@ def prepare_link(name: str) -> tuple[bool, str]:
     """
     if not can_prepare():
         return False, f"NetworkManager not found. Bring the interface up manually: ip link set {name} up"
-    profile = f"{config.APP_NAME} {name}"
+    profile = profile_name(name)
     # The cable must never compete with Wi-Fi: no default route, no DNS, lowest priority.
     settings = ["ipv4.method", "link-local", "ipv6.method", "link-local",
                 "ipv4.never-default", "yes", "ipv6.never-default", "yes",

@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from . import config
+from . import links as links_mod
 from .links import Link, list_links
 
 
@@ -47,6 +48,8 @@ class Discovery:
         self._links: list[Link] = []
         self._joined: set[int] = set()
         self._peers: dict[str, tuple[Peer, float]] = {}
+        self._carrier_since: dict[int, float] = {}  # ifindex -> when its cable got carrier
+        self._prepared: set[int] = set()  # tried for the current carrier period (once: no fighting the user)
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -111,11 +114,39 @@ class Discovery:
                     self._joined.add(link.ifindex)
                 except OSError:
                     pass  # retried on the next tick
+        self._prepare_direct_cables(links)
         # Membership is dropped by the kernel when an interface goes down; re-join later.
         self._joined &= {link.ifindex for link in links if link.carrier}
         if links != self._links:
             self._links = links
             self.on_links(list(links))
+
+    def _prepare_direct_cables(self, links: list[Link]) -> None:
+        """A direct cable gets our link-local profile, automatically.
+
+        Waits PREPARE_AFTER seconds after the cable got carrier: a router's network has its DHCP
+        address by then (and is left alone); a direct cable doesn't, and its default profile
+        would drop the addresses every 45 s. Once per plug-in, in the background (nmcli is slow).
+        """
+        now = time.monotonic()
+        with_carrier = {link.ifindex for link in links if link.carrier}
+        for ifindex in list(self._carrier_since):
+            if ifindex not in with_carrier:  # unplugged: next time it's a new cable
+                del self._carrier_since[ifindex]
+                self._prepared.discard(ifindex)
+        for link in links:
+            if not link.carrier or link.ifindex < 0:
+                continue
+            since = self._carrier_since.setdefault(link.ifindex, now)
+            if link.ifindex in self._prepared or link.routed or now - since < config.PREPARE_AFTER:
+                continue
+            self._prepared.add(link.ifindex)
+            threading.Thread(target=self._prepare, args=(link,), name="prepare-link", daemon=True).start()
+
+    def _prepare(self, link: Link) -> None:
+        if links_mod.needs_preparing(link):
+            links_mod.prepare_link(link.name)
+            self.refresh_now()
 
     def _send_beacons(self) -> None:
         payload = json.dumps({"app": config.APP_ID, "v": config.PROTOCOL_VERSION, **self.identity}).encode()

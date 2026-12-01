@@ -18,6 +18,7 @@ PORT_SCAN_RANGE = 10  # try PORT .. PORT+9 if a port is taken
 
 BEACON_INTERVAL = 2.0
 PEER_TIMEOUT = 7.0
+PREPARE_AFTER = 8.0  # a cable without DHCP address this long after plugging in is a direct cable
 REQUEST_TIMEOUT = 120.0  # how long the other side has to click "Accept"
 
 
