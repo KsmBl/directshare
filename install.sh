@@ -2,18 +2,22 @@
 # Install DirectShare for the current user (default) or system-wide (--system).
 #
 #   ./install.sh            install to ~/.local
+#   ./install.sh -h|--help  prints this help text
 #   ./install.sh --system   install to /usr/local (uses sudo)
 #   ./install.sh --no-deps  skip the dependency check/installation
+#   ./install.sh -y|--yes   don't ask before installing missing dependencies
 set -euo pipefail
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
 MODE=user
 DEPS=1
+ASSUME_YES=0
 for arg in "$@"; do
     case "$arg" in
         --system) MODE=system ;;
         --no-deps) DEPS=0 ;;
-        -h|--help) sed -n '2,7p' "$0"; exit 0 ;;
+        -y|--yes) ASSUME_YES=1 ;;
+        -h|--help) awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "$0"; exit 0 ;;
         *) echo "Unknown option: $arg" >&2; exit 2 ;;
     esac
 done
@@ -60,11 +64,16 @@ install_deps() {
         return 1
     fi
     say "Installing dependencies: $pkgs"
-    read -r -p "Run '$cmd'? [Y/n] " answer
-    case "${answer:-y}" in
-        [Yy]*) $cmd ;;
-        *) echo "Skipped. DirectShare won't start until these are installed." ;;
-    esac
+    if [ "$ASSUME_YES" = 1 ]; then
+        say "Running: $cmd"
+        $cmd
+    else
+        read -r -p "Run '$cmd'? [Y/n] " answer
+        case "${answer:-y}" in
+            [Yy]*) $cmd ;;
+            *) echo "Skipped. DirectShare won't start until these are installed." ;;
+        esac
+    fi
 }
 
 if [ "$DEPS" = 1 ]; then

@@ -47,7 +47,8 @@ cd directshare
 ```
 
 `./install.sh --system` installs for all users into `/usr/local` (uses sudo). `./install.sh --no-deps`
-skips the dependency check.
+skips the dependency check. `./install.sh -y` installs missing dependencies without asking first, for
+unattended installs.
 
 ### Dependencies
 
