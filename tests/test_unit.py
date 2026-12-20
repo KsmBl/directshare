@@ -12,10 +12,11 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from directshare import links, sharing  # noqa: E402
+from directshare import config, links, sharing  # noqa: E402
 
 SFTP_INIT = struct.pack(">IBI", 5, 1, 3)  # length, SSH_FXP_INIT, version 3
 
@@ -156,6 +157,92 @@ class LinkDetectionTest(unittest.TestCase):
     def test_override_kinds(self):
         provider = links.OverrideLinkProvider("veth0, veth1:usb-c")
         self.assertEqual(provider.kinds, {"veth0": "ethernet", "veth1": "usb-c"})
+
+
+class MountLocationTest(unittest.TestCase):
+    """The mounts must stay out of the shared home folder (no recursion)."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.home = self.root / "home"
+        self.runtime = self.root / "run"
+        self.home.mkdir()
+        self.runtime.mkdir()
+        patcher = mock.patch.dict(os.environ, {
+            "HOME": str(self.home), "XDG_RUNTIME_DIR": str(self.runtime),
+        })
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop("DIRECTSHARE_HOME", None)
+
+    def test_mounts_are_outside_the_home_folder(self):
+        base = config.mount_base()
+        self.assertTrue(base.is_relative_to(self.runtime))
+        self.assertFalse(base.is_relative_to(self.home))
+        self.assertEqual(config.mount_links_dir(), self.home / config.APP_NAME)
+
+    def test_override_keeps_state_together(self):
+        with mock.patch.dict(os.environ,
+                             {"DIRECTSHARE_HOME": str(self.root / "ds")}):
+            self.assertEqual(config.mount_base(), self.root / "ds/mnt")
+            self.assertEqual(config.mount_links_dir(), self.root / "ds/links")
+
+
+class PeerMountLinkTest(unittest.TestCase):
+    """~/DirectShare/<peer> is only a symlink to the real mount."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        patcher = mock.patch.dict(os.environ,
+                                  {"DIRECTSHARE_HOME": str(self.root / "ds")})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_pick_mountpoint_uses_private_base_and_link_name(self):
+        mountpoint, link = sharing.PeerMount._pick_mountpoint("laptop")
+        self.assertEqual(mountpoint, self.root / "ds/mnt/laptop")
+        self.assertEqual(link, self.root / "ds/links/laptop")
+        self.assertEqual(mountpoint.parent.stat().st_mode & 0o777, 0o700)
+        # a name in use is skipped for the mount point and its link
+        mountpoint.mkdir(parents=True)
+        (mountpoint / "keep").write_text("x")
+        mountpoint2, link2 = sharing.PeerMount._pick_mountpoint("laptop")
+        self.assertEqual(mountpoint2, self.root / "ds/mnt/laptop-2")
+        self.assertEqual(link2, self.root / "ds/links/laptop-2")
+
+    def test_link_is_created_and_removed(self):
+        mount = sharing.PeerMount(self.root / "session", "laptop")
+        mount._expose()
+        self.assertTrue(mount.link.is_symlink())
+        self.assertEqual(os.readlink(mount.link), str(mount.mountpoint))
+        mount._unexpose()
+        self.assertFalse(mount.link.is_symlink())
+        self.assertFalse(mount.link.parent.exists())
+
+    def test_existing_real_folder_is_not_replaced(self):
+        mount = sharing.PeerMount(self.root / "session", "laptop")
+        mount.link.mkdir(parents=True)
+        (mount.link / "mine.txt").write_text("keep")
+        mount._expose()
+        self.assertFalse(mount.link.is_symlink())
+        self.assertEqual(mount.link, mount.mountpoint)
+        self.assertEqual((self.root / "ds/links/laptop/mine.txt").read_text(),
+                         "keep")
+
+    def test_cleanup_removes_stale_links_and_keeps_other_files(self):
+        links_dir = config.mount_links_dir()
+        links_dir.mkdir(parents=True)
+        os.symlink(config.mount_base() / "laptop", links_dir / "laptop")
+        (links_dir / "notes.txt").write_text("mine")
+        legacy = links_dir / "desktop"  # old versions mounted right here
+        legacy.mkdir()
+        sharing.cleanup_stale_mounts()
+        self.assertFalse((links_dir / "laptop").is_symlink())
+        self.assertTrue((links_dir / "notes.txt").exists())
+        self.assertFalse(legacy.exists())
+        self.assertTrue(links_dir.is_dir())
 
 
 if __name__ == "__main__":

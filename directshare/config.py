@@ -45,9 +45,18 @@ def runtime_dir() -> Path:
 
 
 def mount_base() -> Path:
+    """Where the peer's file system is actually mounted."""
     base = _home_override()
     if base:
         return base / "mnt"
+    return runtime_dir() / "mnt"
+
+
+def mount_links_dir() -> Path:
+    """User-visible folder holding one symlink per mounted computer."""
+    base = _home_override()
+    if base:
+        return base / "links"
     return Path.home() / APP_NAME
 
 

@@ -142,7 +142,7 @@ def main():
             else:
                 engine.stop_share(listener.peers[0].id)
                 listener.ended.wait(15)
-            if mountpoint and os.path.ismount(mountpoint):
+            if mountpoint and os.path.ismount(os.path.realpath(mountpoint)):
                 listener.log("FAIL still mounted after stop")
                 ok = False
             else:
@@ -160,7 +160,7 @@ def main():
                 listener.log("FAIL session did not end")
                 ok = False
             time.sleep(0.5)
-            if mountpoint and os.path.ismount(mountpoint):
+            if mountpoint and os.path.ismount(os.path.realpath(mountpoint)):
                 listener.log("FAIL still mounted after peer stopped")
                 ok = False
             else:

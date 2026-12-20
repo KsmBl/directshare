@@ -455,8 +455,8 @@ class Engine:
         if session.ended:  # stopped while mounting
             mount.unmount()
             return
-        sharing.add_bookmark(mount.mountpoint, f"{session.peer.host} ({config.APP_NAME})")
-        session.info.mountpoint = mount.mountpoint
+        sharing.add_bookmark(mount.link, f"{session.peer.host} ({config.APP_NAME})")
+        session.info.mountpoint = mount.link
         self._set_state(session, CONNECTED, "")
         assert session.channel is not None
         session.channel.send({"t": "mounted"})
@@ -498,7 +498,7 @@ class Engine:
                     pass
             session.channel.close()
         if session.mount:
-            sharing.remove_bookmark(session.mount.mountpoint)
+            sharing.remove_bookmark(session.mount.link)
             session.mount.unmount()
         if session.server:
             session.server.stop()
