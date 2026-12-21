@@ -309,7 +309,8 @@ class MainWindow(QMainWindow):
         scroll.setWidget(holder)
         layout.addWidget(scroll, 1)
 
-        footer = _label(f"Shared computers appear in <b>{_pretty_path(config.mount_base())}</b>. "
+        where = _pretty_path(config.mount_links_dir())
+        footer = _label(f"Shared computers appear in <b>{where}</b>. "
                         f"Start {config.APP_NAME} on both computers and connect them with a cable.",
                         "muted", wrap=True)
         layout.addWidget(footer)

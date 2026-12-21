@@ -23,8 +23,11 @@
    USB4/Thunderbolt ports. That's [~4x faster](#usb-c--thunderbolt-fast-mode). No switch or router needed.
 3. On one computer, click **Share files**.
 4. The other computer shows a popup. Check that both screens show the same code, then click **Accept**.
-5. Each computer now has the other one's **entire file system** mounted at `~/DirectShare/<other-computer>`.
+5. Each computer now has the other one's **entire file system** at `~/DirectShare/<other-computer>`.
    It also shows up in the file manager's sidebar, and every program can use it like a local folder.
+   `~/DirectShare/<other-computer>` is a symlink to the real mount in
+   `$XDG_RUNTIME_DIR/directshare/mnt/`, so copying or backing up your home folder copies the link
+   and never descends into the other computer.
 
 You get the same access as the user signed in on the other computer: whatever they can read or
 change, you can read or change, and nothing more. Click **Stop sharing**, close the app or unplug
@@ -47,7 +50,8 @@ cd directshare
 ```
 
 `./install.sh --system` installs for all users into `/usr/local` (uses sudo). `./install.sh --no-deps`
-skips the dependency check.
+skips the dependency check. `./install.sh -y` installs missing dependencies without asking first, for
+unattended installs.
 
 ### Dependencies
 
@@ -85,8 +89,8 @@ sequenceDiagram
     Note over B: popup, user clicks Accept
     B->>A: accept + B's one-time key
     Note over A,B: each side starts a private SFTP server, running as the signed-in user
-    A->>B: sshfs mount of B's "/" at ~/DirectShare/B
-    B->>A: sshfs mount of A's "/" at ~/DirectShare/A
+    A->>B: sshfs mount of B's "/" in $XDG_RUNTIME_DIR/directshare/mnt, linked at ~/DirectShare/B
+    B->>A: sshfs mount of A's "/" in $XDG_RUNTIME_DIR/directshare/mnt, linked at ~/DirectShare/A
     Note over A,B: share lasts as long as the control connection does
 ```
 
@@ -97,9 +101,13 @@ sequenceDiagram
 - **Exactly the remote user's permissions.** Each computer starts its own `sshd` **as the signed-in
   user** (not as root), so the peer can do exactly what that user can do. A normal user can't read
   `/root`, so neither can the peer.
-- **Works with every file manager.** The share is a regular FUSE mount (`sshfs`) inside your home
-  folder: Nautilus, Dolphin, Thunar, Nemo, PCManFM, terminal tools and file dialogs all see it.
-  GTK file managers also get a sidebar bookmark.
+- **Works with every file manager.** The share is a regular FUSE mount (`sshfs`), linked into
+  `~/DirectShare`: Nautilus, Dolphin, Thunar, Nemo, PCManFM, terminal tools and file dialogs all
+  see it. GTK file managers also get a sidebar bookmark.
+- **No recursion through the share.** Both computers share their whole `/`, so a mount placed
+  inside the shared tree would show up on the other side too and nest the two mounts inside each
+  other forever. The real mounts therefore live in `$XDG_RUNTIME_DIR/directshare/mnt/` and only
+  symlinks live in `~/DirectShare`.
 - **Why SFTP instead of SMB?** The share behaves like a mounted network share, but a Samba server
   needs root, a user/password database and system configuration, and mounting SMB needs root or
   gvfs (which Dolphin, for example, doesn't use). SFTP can run fully unprivileged, uses one-time keys
@@ -129,7 +137,8 @@ sequenceDiagram
 | Wi-Fi turns off when the cable is plugged in | That's not DirectShare, it's usually TLP (`DEVICES_TO_DISABLE_ON_LAN_CONNECT`), a BIOS "LAN/WLAN switching" option or a NetworkManager dispatcher script. On Dell laptops it's the BIOS option "Control WLAN radio", which you can turn off from Linux: `echo Disabled \| sudo tee /sys/class/firmware-attributes/dell-wmi-sysman/attributes/WlanAutoSense/current_value`, then reboot. Run `tools/diagnose-wifi-drop.sh`: it checks the usual causes, watches what happens when you plug in the cable and names the culprit. |
 | "This USB cable can't link the two computers" | A USB cable joins the two machines, but at least one has no USB4/Thunderbolt port. Both are USB hosts then and can't talk, whatever the cable is rated for (video output over the same port is a different mechanism). Use an Ethernet cable, a USB Ethernet adapter or a USB link cable. See [Which cables work](#which-cables-work). |
 | IPv6 is disabled | DirectShare needs IPv6 on the cable interface: `sudo sysctl net.ipv6.conf.<iface>.disable_ipv6=0`. |
-| A folder in `~/DirectShare` says "Transport endpoint is not connected" | A crashed session left a stale mount. Starting DirectShare again cleans it up, or run `fusermount3 -uz ~/DirectShare/<name>`. |
+| A folder in `~/DirectShare` says "Transport endpoint is not connected" | A crashed session left a stale mount. Starting DirectShare again cleans it up, or run `fusermount3 -uz ~/DirectShare/<name>` (the link points at `$XDG_RUNTIME_DIR/directshare/mnt/<name>`). |
+| Copying a folder hangs at "Preparing to copy" or copies many more files than source | A mount inside the copied tree makes the walk recurse through the other computer forever. Current versions keep the real mount in `$XDG_RUNTIME_DIR/directshare/mnt/` and only a symlink in `~/DirectShare`. If it still happens, you are copying a folder that contains the runtime dir (e.g. all of `/`): exclude `DirectShare` and `/run/user/*/directshare`, or use `rsync --exclude=DirectShare --exclude=/run/user/*/directshare`. |
 | Old network card without auto MDI-X | Very old 100 Mbit cards need a crossover cable. Anything from the last 15 years works with a normal cable. |
 
 Logs of the file server for a running session are in `$XDG_RUNTIME_DIR/directshare/session-*/sshd.log`.

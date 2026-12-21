@@ -248,12 +248,34 @@ def unmount(path: Path) -> None:
 def cleanup_stale_mounts() -> None:
     """Unmount leftovers of a crashed run (dead sshfs leaves "Transport endpoint is not connected")."""
     base = config.mount_base()
-    if not base.is_dir():
-        return
-    for entry in base.iterdir():
-        unmount(entry)
+    if base.is_dir():
+        for entry in base.iterdir():
+            unmount(entry)
+            try:
+                entry.rmdir()
+            except OSError:
+                pass
+    links = config.mount_links_dir()
+    if links.is_dir():
+        for entry in links.iterdir():
+            if entry.is_symlink():
+                target = os.readlink(entry)
+                # No mount is up at startup: links into the base are stale.
+                if (target == str(base) or target.startswith(str(base) + os.sep)
+                        or not entry.exists()):
+                    try:
+                        entry.unlink()
+                    except OSError:
+                        pass
+                continue
+            # Older versions mounted right here: unmount and drop the empty dir.
+            unmount(entry)
+            try:
+                entry.rmdir()
+            except OSError:
+                pass
         try:
-            entry.rmdir()
+            links.rmdir()  # only succeeds when empty
         except OSError:
             pass
 
@@ -261,22 +283,49 @@ def cleanup_stale_mounts() -> None:
 class PeerMount:
     def __init__(self, session_dir: Path, peer_host: str):
         self.dir = session_dir
-        self.mountpoint = self._pick_mountpoint(peer_host)
+        self.mountpoint, self.link = self._pick_mountpoint(peer_host)
         self.proc: subprocess.Popen | None = None
+        self._linked = False
 
     @staticmethod
-    def _pick_mountpoint(host: str) -> Path:
-        base = config.mount_base()
-        base.mkdir(parents=True, exist_ok=True)
+    def _pick_mountpoint(host: str) -> tuple[Path, Path]:
+        base = config.ensure_private_dir(config.mount_base())
+        links = config.mount_links_dir()
         name = _safe_name(host)
         for i in range(1, 100):
-            candidate = base / (name if i == 1 else f"{name}-{i}")
+            leaf = name if i == 1 else f"{name}-{i}"
+            candidate = base / leaf
             if is_mounted(candidate):
                 continue
             if candidate.exists() and (not candidate.is_dir() or any(candidate.iterdir())):
                 continue
-            return candidate
+            return candidate, links / leaf
         raise ShareError("No free mount point")
+
+    def _expose(self) -> None:
+        """Symlink the user path ~/DirectShare/<host> to the real mount."""
+        try:
+            self.link.parent.mkdir(parents=True, exist_ok=True)
+            if self.link.is_symlink():
+                self.link.unlink()
+            elif self.link.exists():
+                self.link = self.mountpoint  # never replace a real folder
+                return
+            os.symlink(self.mountpoint, self.link)
+            self._linked = True
+        except OSError:
+            self.link = self.mountpoint
+
+    def _unexpose(self) -> None:
+        linked, self._linked = self._linked, False
+        if not linked:
+            return
+        try:
+            if self.link.is_symlink():
+                self.link.unlink()
+            self.link.parent.rmdir()  # only succeeds when empty
+        except OSError:
+            pass
 
     def mount(self, user: str, address: str, ifname: str, port: int, peer_host_key: str,
               identity: Path) -> None:
@@ -303,6 +352,7 @@ class PeerMount:
         if result.returncode != 0 or not is_mounted(self.mountpoint):
             self._remove_dir()
             raise ShareError("Mounting the other computer failed: " + (result.stderr.strip() or "unknown error"))
+        self._expose()
 
     def mount_direct(self, address: str, ifindex: int, port: int, token: str) -> None:
         if not re.fullmatch(r"[0-9a-f]{64}", token or ""):
@@ -329,6 +379,7 @@ class PeerMount:
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline and self.proc.poll() is None:
             if is_mounted(self.mountpoint):
+                self._expose()
                 return
             time.sleep(0.1)
         error = ""
@@ -347,6 +398,7 @@ class PeerMount:
                 except subprocess.TimeoutExpired:
                     self.proc.kill()
             self.proc = None
+        self._unexpose()
         self._remove_dir()
 
     def _remove_dir(self) -> None:
